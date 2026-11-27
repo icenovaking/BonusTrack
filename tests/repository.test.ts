@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { deleteDB, openDB } from 'idb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DataError, parseBackup, Repository, validateDataset } from '../src/data/repository'
+import { DataError, parseBackup, previewQuotaCorrection, Repository, validateDataset } from '../src/data/repository'
 import type { Activity, Backup, Card, Dataset, Purchase } from '../src/domain/models'
 import { calculateRemaining, deriveSpendLimit } from '../src/domain/money'
 import { purchaseQuotaPeriod } from '../src/domain/periods'
@@ -12,6 +12,20 @@ const activity: Activity = { id: 'a1', cardId: 'c1', name: '日本商店', note:
 const purchase: Purchase = { id: 'p1', cardId: 'c1', activityId: 'a1', spentOn: '2026-11-15', amountMinor: 10000, note: '午餐', overridePeriodEnd: null }
 const makeData = (): Dataset => structuredClone({ cards: [card], activities: [activity], transactions: [purchase] })
 const makeBackup = (): Backup => ({ ...makeData(), schemaVersion: 1, exportedAt: '2026-11-20T12:00:00.000Z' })
+
+it('previews only linked purchases and includes both endpoints for a legacy activity', () => {
+  const data = makeData()
+  delete data.activities[0]!.quotaCycle
+  data.transactions = ['2026-09-30', '2026-10-01', '2026-12-31', '2027-01-01']
+    .map(spentOn => ({ ...purchase, id: spentOn, spentOn }))
+  data.transactions.push({ ...purchase, id: 'other', activityId: 'a2' }, { ...purchase, id: 'none', activityId: null })
+  const rule = { mode: 'date-range', start: '2026-10-01', end: '2026-12-31' } as const
+  const preview = previewQuotaCorrection(data, activity.id, rule)
+  expect(preview.count).toBe(4)
+  expect(preview.outside.map(item => item.id)).toEqual(['2026-09-30', '2027-01-01'])
+  data.activities[0]!.quotaCycle = { mode: 'card' }
+  expect(previewQuotaCorrection(data, activity.id, rule)).toEqual(preview)
+})
 
 describe('Activity note compatibility', () => {
   it('normalizes missing and whitespace notes without mutating caller data', () => {
@@ -134,6 +148,39 @@ async function seed(withPurchase = true): Promise<void> {
 }
 
 describe('Repository persistence and atomicity', () => {
+  it('requires exact consent, detects stale previews and preserves the billing override on unlink', async () => {
+    await seed()
+    const updated = { ...purchase, overridePeriodEnd: '2026-12-15' }
+    const before = await repository.saveTransaction(updated, today)
+    const draft: Activity = { ...activity, quotaCycle: { mode: 'date-range', start: today, end: today } }
+    const preview = previewQuotaCorrection(before, activity.id, draft.quotaCycle!)
+    for (const unlinkIds of [[], [purchase.id, 'extra']]) {
+      await expect(repository.saveActivity(draft, { snapshot: preview.snapshot, unlinkIds })).rejects.toThrow('區間外')
+      expect(await repository.load()).toEqual(before)
+    }
+    const consent = { snapshot: preview.snapshot, unlinkIds: [purchase.id] }
+    await expect(repository.saveActivity({ ...draft, rewardCapMinor: 1 }, consent)).rejects.toThrow('已有消費')
+    const edited = { ...updated, note: '已更新' }
+    const fresh = await repository.saveTransaction(edited, today)
+    await expect(repository.saveActivity(draft, consent)).rejects.toThrow('重新預覽')
+    expect(await repository.load()).toEqual(fresh)
+    const result = await repository.saveActivity(draft, { ...consent, snapshot: previewQuotaCorrection(fresh, activity.id, draft.quotaCycle!).snapshot })
+    expect(result.transactions).toEqual([{ ...edited, activityId: null }])
+    expect(result.activities).toEqual([draft])
+  })
+
+  it('rolls back a correction when merging quota periods overflows', async () => {
+    await seed(false)
+    await repository.saveActivity({ ...activity, quotaCycle: { mode: 'weekly' } })
+    await repository.saveTransaction({ ...purchase, amountMinor: Number.MAX_SAFE_INTEGER }, today)
+    await repository.saveTransaction({ ...purchase, id: 'later', spentOn: today }, today)
+    const before = await repository.load()
+    const quotaCycle = { mode: 'monthly' } as const
+    const { snapshot } = previewQuotaCorrection(before, activity.id, quotaCycle)
+    await expect(repository.saveActivity({ ...activity, quotaCycle }, { snapshot, unlinkIds: [] })).rejects.toThrow('累計消費')
+    expect(await repository.load()).toEqual(before)
+  })
+
   it('restores saved purchases after reopening and recomputes the remaining allowance', async () => {
     await seed()
     await repository.close()

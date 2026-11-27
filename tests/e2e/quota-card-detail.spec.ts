@@ -30,6 +30,38 @@ function panel(page: Page, name: string) {
   return page.locator('.activity-panel').filter({ has: page.getByRole('heading', { name, exact: true }) })
 }
 
+test('retroactive weekly correction splits Sunday and Monday and restoring the card rule honors the override', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-30T12:00:00+08:00') })
+  const offer = { ...activity('corrected', '週期更正', { mode: 'monthly' }), rewardCapMinor: 10000 }
+  await restore(page, [offer], [
+    purchase('週日消費', offer.id, '2026-11-29', 30000, '2026-11-15'),
+    purchase('週一消費', offer.id, '2026-11-30', 20000),
+  ])
+  async function correct(mode: 'weekly' | 'card') {
+    await page.goto(`/#/cards/${cardId}/activities/${offer.id}/edit`)
+    await page.getByRole('button', { name: '更正額度週期' }).click()
+    await page.getByLabel('額度週期').selectOption(mode)
+    await page.getByRole('button', { name: '預覽更正' }).click()
+    await expect(page.getByText('將依新週期重新計算 2 筆消費。')).toBeVisible()
+    await page.getByRole('button', { name: '確認更正並儲存' }).click()
+    await expect(page.getByRole('heading', { name: offer.name })).toBeVisible()
+  }
+  const summary = panel(page, offer.name)
+  await expect(summary.locator('.amount')).toHaveText('NT$ 500')
+  await correct('weekly')
+  await expect(summary.locator('.amount')).toHaveText('NT$ 800')
+  await summary.getByLabel('週期更正 活動額度期別').selectOption('2026-11-29')
+  await expect(summary.locator('.amount')).toHaveText('NT$ 700')
+  await page.goto('/#/')
+  await expect(page.locator('.amount')).toHaveText('NT$ 800')
+  await correct('card')
+  await page.reload()
+  await expect(summary.locator('.amount')).toHaveText('NT$ 800')
+  await page.getByLabel('查看期別').selectOption('2026-11-15')
+  await expect(summary.locator('.amount')).toHaveText('NT$ 700')
+  await expect(page.locator('.purchase-list')).toContainText('週日消費')
+})
+
 test('selects weekly and monthly allowance history independently of the billing period', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-02T12:00:00+08:00') })
   await restore(page, [

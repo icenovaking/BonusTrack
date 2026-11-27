@@ -32,6 +32,23 @@ function normalizeQuotaCycle(value: unknown): QuotaCycle {
   requireValue(!('start' in value) && !('end' in value), '只有指定日期區間可以設定活動起訖日。')
   return { mode }
 }
+export function previewQuotaCorrection(data: Dataset, activityId: string, proposed: QuotaCycle) {
+  const activity = data.activities.find(item => item.id === activityId)
+  requireValue(activity, '找不到要更正的活動。')
+  const rule = normalizeQuotaCycle(proposed)
+  const linked = data.transactions.filter(item => item.activityId === activityId)
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  const outside = rule.mode === 'date-range'
+    ? linked.filter(item => item.spentOn < rule.start || item.spentOn > rule.end)
+    : []
+  const snapshot = JSON.stringify([
+    activity.id, activity.cardId, activity.name, activity.note ?? '', activity.archived,
+    activity.rewardCapMinor, activity.bonusRateBasisPoints, normalizeQuotaCycle(activity.quotaCycle), rule,
+    linked.map(item => [item.id, item.cardId, item.spentOn, item.amountMinor, item.note, item.overridePeriodEnd]),
+  ])
+  return { count: linked.length, outside, snapshot }
+}
+
 function uniqueIds(items: { id: string }[]): void {
   const ids = new Set<string>()
   for (const item of items) {
@@ -156,7 +173,7 @@ export class Repository {
       data.cards = [...data.cards.filter(value => value.id !== card.id), { ...card, name: card.name.trim() }]
     })
   }
-  saveActivity(activity: Omit<Activity, 'note'> & { note?: string }): Promise<Dataset> {
+  saveActivity(activity: Omit<Activity, 'note'> & { note?: string }, correction?: { snapshot: string; unlinkIds: string[] }): Promise<Dataset> {
     return this.commit(data => {
       if (activity.note !== undefined) text(activity.note, '活動備註', false)
       const card = data.cards.find(value => value.id === activity.cardId)
@@ -170,8 +187,15 @@ export class Repository {
         const sameMode = savedCycle.mode === quotaCycle.mode
         const sameDates = savedCycle.mode !== 'date-range'
           || (quotaCycle.mode === 'date-range' && savedCycle.start === quotaCycle.start && savedCycle.end === quotaCycle.end)
-        requireValue(sameMode && sameDates, '已有消費紀錄，無法變更額度週期。請封存此活動並新增活動。')
+        requireValue(correction || (sameMode && sameDates), '已有消費紀錄，無法變更額度週期。請先預覽更正。')
         requireValue(existing.rewardCapMinor === activity.rewardCapMinor && existing.bonusRateBasisPoints === activity.bonusRateBasisPoints, '已有消費紀錄，請封存此活動並新增活動。')
+      }
+      if (correction) {
+        const latest = previewQuotaCorrection(data, activity.id, quotaCycle)
+        requireValue(latest.snapshot === correction.snapshot, '活動或消費已更新，請重新預覽。')
+        const approved = new Set(correction.unlinkIds)
+        requireValue(approved.size === latest.outside.length && latest.outside.every(item => approved.has(item.id)), '請確認每筆區間外消費。')
+        for (const item of latest.outside) item.activityId = null
       }
       data.activities = [...data.activities.filter(value => value.id !== activity.id), { ...activity, name: activity.name.trim(), note: activity.note ?? existing?.note ?? '', quotaCycle }]
     })
