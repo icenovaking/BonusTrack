@@ -6,7 +6,9 @@ import {
   periodEnding,
   periodLabel,
   purchasePeriod,
+  purchaseQuotaPeriod,
   resolvePeriod,
+  resolveQuotaPeriod,
 } from '../src/domain/periods'
 
 const billingCard: Card = {
@@ -14,6 +16,45 @@ const billingCard: Card = {
 }
 const calendarCard: Card = { ...billingCard, cycleMode: 'calendar-month', closingDay: null }
 const monthEndCard: Card = { ...billingCard, closingDay: 31 }
+
+describe('activity quota periods', () => {
+  it('starts a new weekly quota every Monday, including across a year boundary', () => {
+    const cycle = { mode: 'weekly' } as const
+    expect(resolveQuotaPeriod(billingCard, cycle, '2026-11-29')).toEqual({ start: '2026-11-23', end: '2026-11-29' })
+    expect(resolveQuotaPeriod(billingCard, cycle, '2026-11-30')).toEqual({ start: '2026-11-30', end: '2026-12-06' })
+    expect(resolveQuotaPeriod(billingCard, cycle, '2027-01-01')).toEqual({ start: '2026-12-28', end: '2027-01-03' })
+  })
+
+  it('starts monthly quotas on the first and includes leap day', () => {
+    const cycle = { mode: 'monthly' } as const
+    expect(resolveQuotaPeriod(billingCard, cycle, '2028-02-29')).toEqual({ start: '2028-02-01', end: '2028-02-29' })
+    expect(resolveQuotaPeriod(billingCard, cycle, '2028-03-01')).toEqual({ start: '2028-03-01', end: '2028-03-31' })
+  })
+
+  it('uses one inclusive date range and accepts a single-day offer', () => {
+    const range = { start: '2026-10-01', end: '2026-12-31' }
+    const cycle = { mode: 'date-range', ...range } as const
+    for (const date of [range.start, '2026-11-01', range.end]) {
+      expect(resolveQuotaPeriod(billingCard, cycle, date)).toEqual(range)
+    }
+    for (const date of ['2026-09-30', '2027-01-01']) {
+      expect(resolveQuotaPeriod(billingCard, cycle, date)).toBeNull()
+    }
+    const singleDay = { start: range.end, end: range.end }
+    expect(resolveQuotaPeriod(billingCard, { mode: 'date-range', ...singleDay }, range.end)).toEqual(singleDay)
+  })
+
+  it('applies a billing override only to an inherited activity quota', () => {
+    const purchase = { spentOn: '2026-11-15', overridePeriodEnd: '2026-12-15' }
+    const inherited = { start: '2026-11-16', end: '2026-12-15' }
+    expect(purchaseQuotaPeriod(billingCard, undefined, purchase)).toEqual(inherited)
+    expect(purchaseQuotaPeriod(billingCard, { mode: 'card' }, purchase)).toEqual(inherited)
+    expect(purchaseQuotaPeriod(billingCard, { mode: 'weekly' }, purchase)).toEqual({ start: '2026-11-09', end: '2026-11-15' })
+    expect(purchaseQuotaPeriod(billingCard, { mode: 'monthly' }, purchase)).toEqual({ start: '2026-11-01', end: '2026-11-30' })
+    const range = { start: '2026-11-15', end: '2026-11-15' }
+    expect(purchaseQuotaPeriod(billingCard, { mode: 'date-range', ...range }, purchase)).toEqual(range)
+  })
+})
 
 describe('resolvePeriod', () => {
   it.each([

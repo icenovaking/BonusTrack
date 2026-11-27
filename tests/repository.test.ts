@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DataError, parseBackup, Repository, validateDataset } from '../src/data/repository'
 import type { Activity, Backup, Card, Dataset, Purchase } from '../src/domain/models'
 import { calculateRemaining, deriveSpendLimit } from '../src/domain/money'
+import { purchaseQuotaPeriod } from '../src/domain/periods'
 
 const today = '2026-11-20'
 const card: Card = { id: 'c1', name: '旅遊卡', cycleMode: 'billing-day', closingDay: 15, archived: false }
-const activity: Activity = { id: 'a1', cardId: 'c1', name: '日本商店', note: '', rewardCapMinor: 50000, bonusRateBasisPoints: 600, archived: false }
+const activity: Activity = { id: 'a1', cardId: 'c1', name: '日本商店', note: '', rewardCapMinor: 50000, bonusRateBasisPoints: 600, archived: false, quotaCycle: { mode: 'card' } }
 const purchase: Purchase = { id: 'p1', cardId: 'c1', activityId: 'a1', spentOn: '2026-11-15', amountMinor: 10000, note: '午餐', overridePeriodEnd: null }
 const makeData = (): Dataset => structuredClone({ cards: [card], activities: [activity], transactions: [purchase] })
 const makeBackup = (): Backup => ({ ...makeData(), schemaVersion: 1, exportedAt: '2026-11-20T12:00:00.000Z' })
@@ -173,6 +174,99 @@ describe('Repository persistence and atomicity', () => {
     await expect(repository.load()).rejects.toMatchObject({ code: 'storage' })
     read.mockRestore()
     expect(await repository.load()).toEqual(makeData())
+  })
+})
+
+describe('Activity quota persistence', () => {
+  it('locks the quota mode and dates after spending and allows note and archive changes', async () => {
+    await seed(false)
+    const quotaCycle = { mode: 'date-range', start: '2026-11-15', end: '2026-11-15' } as const
+    await repository.saveActivity({ ...activity, quotaCycle })
+    await repository.saveTransaction(purchase, today)
+    for (const attempted of [
+      { mode: 'weekly' } as const,
+      { ...quotaCycle, start: '2026-11-14' },
+      { ...quotaCycle, end: '2026-11-16' },
+    ]) {
+      await expect(repository.saveActivity({ ...activity, quotaCycle: attempted })).rejects.toThrow('無法變更額度週期')
+      expect((await repository.load()).activities[0]?.quotaCycle).toEqual(quotaCycle)
+    }
+    const { quotaCycle: _omitted, ...legacyEditorInput } = activity
+    await repository.saveActivity({ ...legacyEditorInput, note: '已登錄', archived: true })
+    expect(await repository.load()).toEqual({
+      ...makeData(),
+      activities: [{ ...activity, quotaCycle, note: '已登錄', archived: true }],
+    })
+  })
+
+  it('defaults omitted rules in old IndexedDB records and backups while preserving overrides', async () => {
+    await seed(false)
+    const moved = { ...purchase, overridePeriodEnd: '2026-12-15' }
+    await repository.saveTransaction(moved, today)
+    const legacy = structuredClone(activity)
+    delete legacy.quotaCycle
+    const db = await openDB(name, 1)
+    await db.put('activities', legacy)
+    db.close()
+    const expected = { ...makeData(), transactions: [moved] }
+    expect(await repository.load()).toEqual(expected)
+    await repository.replaceFromBackup({ ...makeBackup(), activities: [legacy], transactions: [moved] })
+    const restored = await repository.load()
+    expect(restored).toEqual(expected)
+    expect(purchaseQuotaPeriod(card, restored.activities[0]!.quotaCycle, restored.transactions[0]!)?.end)
+      .toBe('2026-12-15')
+  })
+
+  it('round-trips independent rules and archived offers with the original purchases', async () => {
+    await seed(false)
+    await repository.saveActivity({ ...activity, quotaCycle: { mode: 'weekly' } })
+    await repository.saveActivity({ ...activity, id: 'monthly', quotaCycle: { mode: 'monthly' } })
+    await repository.saveActivity({ ...activity, id: 'seasonal', quotaCycle: { mode: 'date-range', start: '2026-10-01', end: '2026-12-31' } })
+    await repository.saveTransaction(purchase, today)
+    await repository.saveTransaction({ ...purchase, id: 'p2', activityId: 'monthly' }, today)
+    await repository.saveTransaction({ ...purchase, id: 'p3', activityId: 'seasonal' }, today)
+    const seasonal = (await repository.load()).activities.find(value => value.id === 'seasonal')!
+    await repository.saveActivity({ ...seasonal, archived: true })
+    const before = await repository.load()
+    const exported = await repository.exportBackup()
+    expect(exported.schemaVersion).toBe(1)
+    expect(exported.activities.map(value => value.quotaCycle?.mode)).toEqual(['weekly', 'monthly', 'date-range'])
+    expect(exported.activities.find(value => value.id === 'seasonal')).toMatchObject({
+      archived: true, quotaCycle: { start: '2026-10-01', end: '2026-12-31' },
+    })
+    await repository.replaceFromBackup({ ...makeBackup(), activities: [], transactions: [] })
+    await repository.replaceFromBackup(parseBackup(JSON.stringify(exported)))
+    expect(await repository.load()).toEqual(before)
+  })
+
+  it.each([
+    null, [], { mode: 'unknown' }, { mode: 'weekly', start: '2026-11-01' },
+    { mode: 'date-range', start: '2026-11-01' },
+    { mode: 'date-range', start: '2026-11-01', end: '2026-11-31' },
+    { mode: 'date-range', start: '2026-12-01', end: '2026-11-01' },
+  ])('rejects malformed quota rules %j before replacing existing data', async invalid => {
+    await seed()
+    const backup = makeBackup()
+    Object.assign(backup.activities[0]!, { quotaCycle: invalid })
+    expect(() => repository.replaceFromBackup(backup)).toThrow(/活動/)
+    expect(await repository.load()).toEqual(makeData())
+  })
+
+  it('rejects out-of-range purchases and unsafe totals across separate billing periods', async () => {
+    await seed(false)
+    const quotaCycle = { mode: 'date-range', start: '2026-10-01', end: '2026-11-30' } as const
+    await repository.saveActivity({ ...activity, quotaCycle })
+    const first = { ...purchase, spentOn: '2026-10-01', amountMinor: Number.MAX_SAFE_INTEGER }
+    await repository.saveTransaction(first, today)
+    const before = await repository.load()
+    const outside = { ...purchase, id: 'outside', spentOn: '2026-09-30' }
+    await expect(repository.saveTransaction(outside, today)).rejects.toThrow('指定日期區間')
+    await expect(repository.saveTransaction({ ...purchase, id: 'overflow', amountMinor: 1 }, today)).rejects.toThrow('累計消費')
+    expect(() => repository.replaceFromBackup({ ...makeBackup(), ...before, transactions: [first, outside] })).toThrow('指定日期區間')
+    expect(() => repository.replaceFromBackup({
+      ...makeBackup(), ...before, transactions: [first, { ...purchase, id: 'overflow', amountMinor: 1 }],
+    })).toThrow('累計消費')
+    expect(await repository.load()).toEqual(before)
   })
 })
 

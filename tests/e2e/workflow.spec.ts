@@ -50,6 +50,7 @@ test('records a completed purchase and updates detail, home and reopened data', 
   await expect(page.getByLabel('適用加碼活動')).not.toHaveValue('')
   await page.getByLabel('備註').fill('藥妝店')
   await savePurchase(page)
+  await expect(page.getByRole('status').filter({ hasText: '消費已記錄，額度已更新' })).toBeVisible()
   await expect(detailAmount(page)).toContainText('8,233')
   await expect(page.locator('.purchase-list li')).toHaveCount(1)
   await expect(page.locator('.purchase-list')).toContainText('藥妝店')

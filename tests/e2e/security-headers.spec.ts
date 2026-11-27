@@ -193,7 +193,7 @@ test('preserves bookkeeping, backups and offline reopening without policy violat
   const download = await pendingDownload
   const exported = JSON.parse(await readFile((await download.path())!, 'utf8'))
   expect(exported.cards).toEqual(backup.cards)
-  expect(exported.activities).toEqual(backup.activities)
+  expect(exported.activities).toEqual(backup.activities.map(activity => ({ ...activity, quotaCycle: { mode: 'card' } })))
   expect(exported.transactions.map((value: { amountMinor: number }) => value.amountMinor).sort((a: number, b: number) => a - b)).toEqual([5000, 10000])
   await restore(offline, JSON.stringify(exported))
   await offline.goto('/#/cards/security-card')

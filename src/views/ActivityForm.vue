@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { state, perform } from '../state'
 import { repository } from '../data/repository'
 import { parseMoney, parseRate, deriveSpendLimit, money, inputMoney } from '../domain/money'
+import type { QuotaCycle } from '../domain/models'
 import { useForm } from '../composables/form'
 import Icon from '../components/Icon.vue'
 const route = useRoute(), router = useRouter()
@@ -12,13 +13,20 @@ const card = state.data.cards.find(value => value.id === cardId)
 const existing = state.data.activities.find(value => value.id === id && value.cardId === cardId)
 const name = ref(existing?.name ?? ''), cap = ref(existing ? inputMoney(existing.rewardCapMinor) : ''), rate = ref(existing ? inputMoney(existing.bonusRateBasisPoints) : '')
 const note = ref(existing?.note ?? '')
+const currentCycle = existing?.quotaCycle
+const quotaMode = ref<QuotaCycle['mode']>(currentCycle?.mode ?? 'card')
+const quotaStart = ref(currentCycle?.mode === 'date-range' ? currentCycle.start : '')
+const quotaEnd = ref(currentCycle?.mode === 'date-range' ? currentCycle.end : '')
 const locked = computed(() => state.data.transactions.some(value => value.activityId === id))
 const preview = computed(() => { try { return money(deriveSpendLimit({ rewardCapMinor: parseMoney(cap.value), bonusRateBasisPoints: parseRate(rate.value) })) } catch { return '—' } })
 const { error, dirty, submit } = useForm()
 async function save() {
   await submit(async () => {
     if (!card || (id && !existing)) throw new Error('找不到卡片或活動。')
-    if (await perform(() => repository.saveActivity({ id: existing?.id ?? crypto.randomUUID(), cardId, name: name.value, note: note.value, rewardCapMinor: parseMoney(cap.value), bonusRateBasisPoints: parseRate(rate.value), archived: existing?.archived ?? false }), '加碼活動已儲存')) await router.push(`/cards/${cardId}`)
+    const quotaCycle: QuotaCycle = quotaMode.value === 'date-range'
+      ? { mode: 'date-range', start: quotaStart.value, end: quotaEnd.value }
+      : { mode: quotaMode.value }
+    if (await perform(() => repository.saveActivity({ id: existing?.id ?? crypto.randomUUID(), cardId, name: name.value, note: note.value, rewardCapMinor: parseMoney(cap.value), bonusRateBasisPoints: parseRate(rate.value), quotaCycle, archived: existing?.archived ?? false }), '加碼活動已儲存')) await router.push(`/cards/${cardId}`)
   })
 }
 </script>
@@ -31,9 +39,24 @@ async function save() {
       <label for="activity-note">備註（選填）<textarea id="activity-note" v-model="note" rows="3" aria-describedby="activity-note-help" /></label>
       <p id="activity-note-help" class="field-help activity-note-help">會顯示在首頁此活動下方</p>
       <div class="field-grid"><label>回饋上限（台幣）<input v-model="cap" :disabled="locked" required inputmode="decimal" placeholder="例如：500" /></label><label>加碼百分比（%）<input v-model="rate" :disabled="locked" required inputmode="decimal" placeholder="例如：6" /></label></div>
-      <div class="calculation"><span>每期可刷上限</span><strong>NT$ {{ preview }}</strong><p>回饋上限 ÷ 加碼百分比，無條件捨去至整元。</p></div>
-      <p class="field-help">只填「加碼」百分比，不包含基本回饋。活動沿用這張卡的計算週期。</p>
-      <p v-if="locked" class="notice">已有消費紀錄，上限與百分比已鎖定。優惠變更時，請封存舊活動並新增活動。</p>
+      <label>額度週期
+        <select v-model="quotaMode" :disabled="locked">
+          <option value="card">沿用卡片週期</option>
+          <option value="weekly">每週一重置</option>
+          <option value="monthly">每月 1 日重置</option>
+          <option value="date-range">指定日期區間</option>
+        </select>
+      </label>
+      <template v-if="quotaMode === 'date-range'">
+        <div class="field-grid">
+          <label>開始日期<input v-model="quotaStart" type="date" min="1900-01-01" max="9998-12-31" :disabled="locked" required /></label>
+          <label>結束日期<input v-model="quotaEnd" type="date" min="1900-01-01" max="9998-12-31" :disabled="locked" required /></label>
+        </div>
+        <p class="field-help">起訖日都計入，整段期間共用一份額度。</p>
+      </template>
+      <div class="calculation"><span>{{ quotaMode === 'date-range' ? '活動可刷上限' : '每期可刷上限' }}</span><strong>NT$ {{ preview }}</strong><p>回饋上限 ÷ 加碼百分比，無條件捨去至整元。</p></div>
+      <p class="field-help">只填「加碼」百分比，不包含基本回饋。</p>
+      <p v-if="locked" class="notice">已有消費紀錄，額度週期、上限與百分比已鎖定。優惠變更時，請封存舊活動並新增活動。</p>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
       <div class="form-actions"><button class="button primary" :disabled="state.busy">{{ state.busy ? '儲存中…' : '儲存活動' }}</button></div>
     </form>

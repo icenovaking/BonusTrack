@@ -509,3 +509,80 @@ The system SHALL present offline preparation status in settings rather than a gl
 
 - **WHEN** a user selects a valid backup for restoration
 - **THEN** the system SHALL retain browser-local backup guidance, explain that restoration replaces all data without merging, show record counts and require explicit confirmation before replacement
+
+---
+### Requirement: Durable and backward-compatible activity quota rules
+
+The system SHALL persist activity quota rules in IndexedDB and include them in schemaVersion 1 JSON exports and confirmed full-replacement imports, including for archived activities. Local records and valid schemaVersion 1 backups missing the quota rule SHALL default to the card cycle while preserving all existing records and billing overrides. A present rule SHALL have a recognized mode and valid fields for that mode. Restoration SHALL reject a malformed rule, a purchase assigned outside a configured date range, or an unsafe cumulative amount for an activity quota period. Remaining allowances SHALL be derived after restoration from the restored rules and purchases.
+
+#### Scenario: Restore a backup containing independent activity rules
+
+- **WHEN** the user exports a dataset containing weekly, monthly, and date-range activities, including an archived activity, then confirms restoration of that backup
+- **THEN** all activity rules, range dates, and purchase assignments SHALL survive and remaining amounts for the same reference date SHALL be recalculated to their pre-export values
+
+#### Scenario: Load records without a quota rule
+
+- **WHEN** the application loads older IndexedDB records or restores a valid schemaVersion 1 backup with activities that omit the quota rule
+- **THEN** the activities SHALL use their card cycles, and their purchase assignments, manual overrides, and derived amounts SHALL be preserved for the same reference date
+
+#### Scenario: Reject incompatible quota data before replacement
+
+- **WHEN** the selected backup contains a malformed quota rule, an assigned purchase outside its date range, or an unsafe cumulative activity-period amount
+- **THEN** the system SHALL report a validation error and retain all previously committed records
+
+<!-- @trace
+source: add-activity-quota-cycles
+updated: 2026-11-27
+code:
+  - .impeccable/review/home-768.png
+  - .impeccable/review/mobile.png
+  - .impeccable/review/navigation--cards-nav-32.png
+  - .impeccable/review/navigation--settings-16.png
+  - .impeccable/review/text-200.png
+  - src/domain/models.ts
+  - .impeccable/review/align-card-actions-390-32.png
+  - .impeccable/review/polish-card-settings-and-home/detail-390.png
+  - .impeccable/review/polish-card-settings-and-home/home-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-error-390.png
+  - src/views/Home.vue
+  - .impeccable/review/align-card-actions-390-16.png
+  - .impeccable/review/navigation--cards-nav-16.png
+  - .impeccable/review/navigation--settings-32.png
+  - .impeccable/review/align-card-actions-1280-16.png
+  - .impeccable/review/align-card-actions-1280-32.png
+  - .impeccable/review/polish-card-settings-and-home/settings-390.png
+  - src/views/CardDetail.vue
+  - .impeccable/review/polish-card-settings-and-home/home-1280.png
+  - .impeccable/review/desktop.png
+  - .impeccable/review/polish-card-settings-and-home/home-390.png
+  - .impeccable/review/purchase-form-create-390.png
+  - .impeccable/review/activity-form-create-390.png
+  - .impeccable/review/home-390.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-32.png
+  - .impeccable/review/mobile-detail.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-16.png
+  - .impeccable/review/purchase-form-edit-390.png
+  - src/domain/periods.ts
+  - src/views/PurchaseForm.vue
+  - src/views/ActivityForm.vue
+  - .impeccable/review/home-320.png
+  - src/data/repository.ts
+  - .impeccable/review/activity-form-edit-390.png
+  - .impeccable/review/home-1280.png
+  - .impeccable/review/polish-card-settings-and-home/settings-1280.png
+tests:
+  - tests/e2e/layout.spec.ts
+  - tests/e2e/quota-card-detail.spec.ts
+  - tests/e2e/quota-home.spec.ts
+  - tests/e2e/quota-round-trip.spec.ts
+  - tests/e2e/security-headers.spec.ts
+  - tests/e2e/workflow.spec.ts
+  - tests/e2e/quota-activity-form.spec.ts
+  - tests/e2e/storage.spec.ts
+  - tests/e2e/card-settings.spec.ts
+  - tests/e2e/activity-notes.spec.ts
+  - tests/e2e/quota-purchase-form.spec.ts
+  - tests/repository.test.ts
+  - tests/periods.test.ts
+-->

@@ -208,7 +208,7 @@ test('return confirmation preserves canceled drafts and discards confirmed draft
   for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
   const exported = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   expect(exported.cards).toEqual(data.cards)
-  expect(exported.activities).toEqual(data.activities.map(activity => ({ ...activity, note: '' })))
+  expect(exported.activities).toEqual(data.activities.map(activity => ({ ...activity, note: '', quotaCycle: { mode: 'card' } })))
   expect(exported.transactions).toEqual(data.transactions)
 })
 

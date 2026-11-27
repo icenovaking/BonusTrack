@@ -12,7 +12,9 @@ const backup = () => ({
   ],
   transactions: [{ id: 'spent', cardId: 'notes-card', activityId: 'japan', spentOn: '2026-10-29', amountMinor: 10000, note: '消費備註', overridePeriodEnd: null }],
 })
-const expectedActivities = () => backup().activities.sort((a, b) => a.id.localeCompare(b.id))
+const expectedActivities = () => backup().activities
+  .map(activity => ({ ...activity, quotaCycle: { mode: 'card' } }))
+  .sort((a, b) => a.id.localeCompare(b.id))
 async function selectBackup(page: Page, data: unknown) {
   await page.goto('/#/settings')
   await page.getByLabel('選擇 JSON 備份').setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) })
@@ -79,7 +81,8 @@ test('edits and clears a note despite locked financial rules without changing pu
   await expect(japanRow(page).locator('.amount')).toHaveText('NT$ 8,233')
   const exported = await exportData(page)
   expect(exported.transactions).toEqual(backup().transactions)
-  expect(exported.activities.find((value: { id: string }) => value.id === 'japan')).toEqual({ ...backup().activities[0], note: '已登錄' })
+  expect(exported.activities.find((value: { id: string }) => value.id === 'japan'))
+    .toEqual({ ...backup().activities[0], note: '已登錄', quotaCycle: { mode: 'card' } })
   for (const blank of [' \n\t ', '']) {
     await edit(page)
     await page.getByLabel('備註（選填）', { exact: true }).fill(blank)

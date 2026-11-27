@@ -8,7 +8,7 @@ Track the remaining eligible spending allowance for manually configured credit-c
 
 ### Requirement: Cards and independent bonus activities
 
-The system SHALL support multiple named cards, each with multiple named bonus activities. Each card SHALL use a calendar-month cycle or a closing day from 1 through 31; all its activities SHALL inherit that cycle. Each activity SHALL have a nonnegative TWD reward cap and a bonus percentage greater than zero and at most 100, each with at most two decimal places. Names SHALL be nonempty after trimming. The system SHALL reject invalid numbers and unsafe integer arithmetic. Card numbers and security codes SHALL NOT be requested.
+The system SHALL support multiple named cards, each with multiple named bonus activities. Each card SHALL use a calendar-month cycle or a closing day from 1 through 31. Each activity SHALL support the card cycle, a weekly cycle, a calendar-month cycle, or a single inclusive date range. New activities and legacy activities without a saved rule SHALL default to the card cycle. A date range SHALL use valid date-only values with start on or before end. Each activity SHALL have a nonnegative TWD reward cap and a bonus percentage greater than zero and at most 100, each with at most two decimal places. Names SHALL be nonempty after trimming. The system SHALL reject invalid numbers and unsafe integer arithmetic. Card numbers and security codes SHALL NOT be requested.
 
 #### Scenario: Create a card with separate allowances
 
@@ -20,69 +20,73 @@ The system SHALL support multiple named cards, each with multiple named bonus ac
 - **WHEN** a cap is negative, a percentage is zero or above 100, an amount exceeds two decimal places, a name is blank, or arithmetic exceeds safe integer bounds
 - **THEN** the system SHALL identify the invalid field and SHALL NOT save the configuration
 
+#### Scenario: Reject an invalid activity quota rule
+
+- **WHEN** a user submits an unknown mode, omits a required range date, enters an invalid date, or sets the start after the end
+- **THEN** the system SHALL explain the invalid setting and preserve the saved configuration
+
 
 <!-- @trace
-source: credit-card-bonus-tracker
-updated: 2026-10-29
+source: add-activity-quota-cycles
+updated: 2026-11-27
 code:
-  - tsconfig.json
-  - .impeccable/review/home-390.png
-  - scripts/generate-icons.mjs
-  - PRODUCT.md
-  - public/icon-192.png
-  - README.md
-  - src/domain/money.ts
-  - index.html
-  - public/icon-512.png
-  - public/apple-touch-icon.png
-  - .impeccable/review/home-320.png
-  - src/pwa.ts
-  - src/views/Settings.vue
-  - src/views/CardForm.vue
-  - playwright.config.ts
-  - src/domain/models.ts
-  - src/state.ts
-  - .codex/hooks.json
-  - vite.config.ts
-  - src/views/PurchaseForm.vue
-  - .impeccable/review/text-200.png
-  - package.json
-  - .impeccable/review/mobile.png
-  - src/domain/periods.ts
-  - .impeccable/review/desktop.png
-  - src/views/Home.vue
-  - src/main.ts
-  - src/style.css
-  - docs/verification/credit-card-bonus-tracker.md
-  - .impeccable/review/home-1280.png
-  - DESIGN.md
-  - src/data/repository.ts
-  - src/views/ActivityForm.vue
-  - .impeccable/review/mobile-detail.png
-  - src/components/Icon.vue
   - .impeccable/review/home-768.png
+  - .impeccable/review/mobile.png
+  - .impeccable/review/navigation--cards-nav-32.png
+  - .impeccable/review/navigation--settings-16.png
+  - .impeccable/review/text-200.png
+  - src/domain/models.ts
+  - .impeccable/review/align-card-actions-390-32.png
+  - .impeccable/review/polish-card-settings-and-home/detail-390.png
+  - .impeccable/review/polish-card-settings-and-home/home-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-error-390.png
+  - src/views/Home.vue
+  - .impeccable/review/align-card-actions-390-16.png
+  - .impeccable/review/navigation--cards-nav-16.png
+  - .impeccable/review/navigation--settings-32.png
+  - .impeccable/review/align-card-actions-1280-16.png
+  - .impeccable/review/align-card-actions-1280-32.png
+  - .impeccable/review/polish-card-settings-and-home/settings-390.png
   - src/views/CardDetail.vue
-  - public/icon.svg
-  - .impeccable/design.json
-  - src/tokens.css
-  - src/App.vue
-  - src/composables/form.ts
-  - .impeccable/surfaces/src-app-vue.md
+  - .impeccable/review/polish-card-settings-and-home/home-1280.png
+  - .impeccable/review/desktop.png
+  - .impeccable/review/polish-card-settings-and-home/home-390.png
+  - .impeccable/review/purchase-form-create-390.png
+  - .impeccable/review/activity-form-create-390.png
+  - .impeccable/review/home-390.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-32.png
+  - .impeccable/review/mobile-detail.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-16.png
+  - .impeccable/review/purchase-form-edit-390.png
+  - src/domain/periods.ts
+  - src/views/PurchaseForm.vue
+  - src/views/ActivityForm.vue
+  - .impeccable/review/home-320.png
+  - src/data/repository.ts
+  - .impeccable/review/activity-form-edit-390.png
+  - .impeccable/review/home-1280.png
+  - .impeccable/review/polish-card-settings-and-home/settings-1280.png
 tests:
-  - tests/pwa.test.ts
-  - tests/e2e/settings.spec.ts
-  - tests/repository.test.ts
-  - tests/e2e/workflow.spec.ts
-  - tests/e2e/storage.spec.ts
-  - tests/money.test.ts
   - tests/e2e/layout.spec.ts
+  - tests/e2e/quota-card-detail.spec.ts
+  - tests/e2e/quota-home.spec.ts
+  - tests/e2e/quota-round-trip.spec.ts
+  - tests/e2e/security-headers.spec.ts
+  - tests/e2e/workflow.spec.ts
+  - tests/e2e/quota-activity-form.spec.ts
+  - tests/e2e/storage.spec.ts
+  - tests/e2e/card-settings.spec.ts
+  - tests/e2e/activity-notes.spec.ts
+  - tests/e2e/quota-purchase-form.spec.ts
+  - tests/repository.test.ts
   - tests/periods.test.ts
 -->
 
 ---
 ### Requirement: Remaining spending allowance
 
-The system SHALL compute the spending limit as the reward cap divided by the bonus percentage expressed as a fraction, rounded down to a whole TWD. The remaining amount SHALL be the spending limit minus all purchases assigned to the activity and period, clamped to zero. Amounts SHALL use exact integer minor-unit arithmetic. The interface SHALL display spending limits and remaining spending, and SHALL NOT calculate or display earned, used, or remaining reward money. A zero remaining amount SHALL display a textual next-purchase card-switch reminder.
+The system SHALL compute the spending limit as the reward cap divided by the bonus percentage expressed as a fraction, rounded down to a whole TWD. The remaining amount SHALL be the spending limit minus all purchases assigned to the activity in the applicable activity quota period, clamped to zero. Amounts SHALL use exact integer minor-unit arithmetic. The interface SHALL display spending limits and remaining spending for active and explicitly viewed historical quota periods, and SHALL NOT calculate or display earned, used, or remaining reward money. A zero remaining amount in the current active period SHALL display a textual next-purchase card-switch reminder.
 
 #### Scenario: Deduct recorded spending
 
@@ -92,76 +96,80 @@ The system SHALL compute the spending limit as the reward cap divided by the bon
 #### Scenario: Preserve overspending and fractional purchases
 
 - **WHEN** purchases total TWD 8333.50 against a limit of TWD 8333
-- **THEN** the full purchase amounts SHALL be retained, the remaining amount SHALL be zero, and a next-purchase card-switch reminder SHALL be shown
+- **THEN** the full purchase amounts SHALL be retained, the current active period's remaining amount SHALL be zero, and a next-purchase card-switch reminder SHALL be shown
 
 #### Scenario: Isolate other activities and unassigned purchases
 
 - **WHEN** a purchase is assigned to one activity or explicitly assigned to no activity
 - **THEN** only the selected activity allowance SHALL decrease, or no activity allowance SHALL change respectively
 
+#### Scenario: Keep one allowance over a multi-month date range
+
+- **WHEN** an activity with a TWD 6000 limit runs from 2026-10-01 through 2026-12-31 and has TWD 4000 of October purchases with no November purchases
+- **THEN** on 2026-11-01 its remaining amount SHALL be TWD 2000
+
 
 <!-- @trace
-source: credit-card-bonus-tracker
-updated: 2026-10-29
+source: add-activity-quota-cycles
+updated: 2026-11-27
 code:
-  - tsconfig.json
-  - .impeccable/review/home-390.png
-  - scripts/generate-icons.mjs
-  - PRODUCT.md
-  - public/icon-192.png
-  - README.md
-  - src/domain/money.ts
-  - index.html
-  - public/icon-512.png
-  - public/apple-touch-icon.png
-  - .impeccable/review/home-320.png
-  - src/pwa.ts
-  - src/views/Settings.vue
-  - src/views/CardForm.vue
-  - playwright.config.ts
-  - src/domain/models.ts
-  - src/state.ts
-  - .codex/hooks.json
-  - vite.config.ts
-  - src/views/PurchaseForm.vue
-  - .impeccable/review/text-200.png
-  - package.json
-  - .impeccable/review/mobile.png
-  - src/domain/periods.ts
-  - .impeccable/review/desktop.png
-  - src/views/Home.vue
-  - src/main.ts
-  - src/style.css
-  - docs/verification/credit-card-bonus-tracker.md
-  - .impeccable/review/home-1280.png
-  - DESIGN.md
-  - src/data/repository.ts
-  - src/views/ActivityForm.vue
-  - .impeccable/review/mobile-detail.png
-  - src/components/Icon.vue
   - .impeccable/review/home-768.png
+  - .impeccable/review/mobile.png
+  - .impeccable/review/navigation--cards-nav-32.png
+  - .impeccable/review/navigation--settings-16.png
+  - .impeccable/review/text-200.png
+  - src/domain/models.ts
+  - .impeccable/review/align-card-actions-390-32.png
+  - .impeccable/review/polish-card-settings-and-home/detail-390.png
+  - .impeccable/review/polish-card-settings-and-home/home-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-error-390.png
+  - src/views/Home.vue
+  - .impeccable/review/align-card-actions-390-16.png
+  - .impeccable/review/navigation--cards-nav-16.png
+  - .impeccable/review/navigation--settings-32.png
+  - .impeccable/review/align-card-actions-1280-16.png
+  - .impeccable/review/align-card-actions-1280-32.png
+  - .impeccable/review/polish-card-settings-and-home/settings-390.png
   - src/views/CardDetail.vue
-  - public/icon.svg
-  - .impeccable/design.json
-  - src/tokens.css
-  - src/App.vue
-  - src/composables/form.ts
-  - .impeccable/surfaces/src-app-vue.md
+  - .impeccable/review/polish-card-settings-and-home/home-1280.png
+  - .impeccable/review/desktop.png
+  - .impeccable/review/polish-card-settings-and-home/home-390.png
+  - .impeccable/review/purchase-form-create-390.png
+  - .impeccable/review/activity-form-create-390.png
+  - .impeccable/review/home-390.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-32.png
+  - .impeccable/review/mobile-detail.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-16.png
+  - .impeccable/review/purchase-form-edit-390.png
+  - src/domain/periods.ts
+  - src/views/PurchaseForm.vue
+  - src/views/ActivityForm.vue
+  - .impeccable/review/home-320.png
+  - src/data/repository.ts
+  - .impeccable/review/activity-form-edit-390.png
+  - .impeccable/review/home-1280.png
+  - .impeccable/review/polish-card-settings-and-home/settings-1280.png
 tests:
-  - tests/pwa.test.ts
-  - tests/e2e/settings.spec.ts
-  - tests/repository.test.ts
-  - tests/e2e/workflow.spec.ts
-  - tests/e2e/storage.spec.ts
-  - tests/money.test.ts
   - tests/e2e/layout.spec.ts
+  - tests/e2e/quota-card-detail.spec.ts
+  - tests/e2e/quota-home.spec.ts
+  - tests/e2e/quota-round-trip.spec.ts
+  - tests/e2e/security-headers.spec.ts
+  - tests/e2e/workflow.spec.ts
+  - tests/e2e/quota-activity-form.spec.ts
+  - tests/e2e/storage.spec.ts
+  - tests/e2e/card-settings.spec.ts
+  - tests/e2e/activity-notes.spec.ts
+  - tests/e2e/quota-purchase-form.spec.ts
+  - tests/repository.test.ts
   - tests/periods.test.ts
 -->
 
 ---
 ### Requirement: Period boundaries and retained history
 
-The system SHALL use date-only purchase values without UTC conversion. Calendar months SHALL include their first and last dates. A billing period SHALL include its closing date and start the day after the preceding closing date. A closing day absent from a month SHALL be clamped to that month's last day. The home page SHALL display the period containing the device's current local date. Previous records SHALL remain accessible when the current period changes.
+The system SHALL use date-only purchase values without UTC conversion. Calendar months SHALL include their first and last dates. A billing period SHALL include its closing date and start the day after the preceding closing date. A closing day absent from a month SHALL be clamped to that month's last day. A weekly quota period SHALL run Monday through Sunday. A monthly quota period SHALL follow the calendar month. A single date range SHALL include both endpoints, including when both dates are the same, and SHALL end without renewal. The home page SHALL use the device's current local date to display current activity periods and status. Previous records SHALL remain accessible when the current period changes.
 
 #### Scenario: Closing-day inclusion
 
@@ -178,74 +186,78 @@ The system SHALL use date-only purchase values without UTC conversion. Calendar 
 - **WHEN** the current local date enters a new period with no assigned purchases
 - **THEN** the home page SHALL display full allowances for that period and historical purchases SHALL remain available
 
+#### Scenario: Reset independent recurring allowances
+
+- **WHEN** the device's local date moves from Sunday 2026-11-29 to Monday 2026-11-30 and then to Tuesday 2026-12-01, with no purchases in the new periods
+- **THEN** the weekly activity SHALL show its full allowance on 2026-11-30 and the monthly activity SHALL show its full allowance on 2026-12-01, with prior-period records retained
+
 
 <!-- @trace
-source: credit-card-bonus-tracker
-updated: 2026-10-29
+source: add-activity-quota-cycles
+updated: 2026-11-27
 code:
-  - tsconfig.json
-  - .impeccable/review/home-390.png
-  - scripts/generate-icons.mjs
-  - PRODUCT.md
-  - public/icon-192.png
-  - README.md
-  - src/domain/money.ts
-  - index.html
-  - public/icon-512.png
-  - public/apple-touch-icon.png
-  - .impeccable/review/home-320.png
-  - src/pwa.ts
-  - src/views/Settings.vue
-  - src/views/CardForm.vue
-  - playwright.config.ts
-  - src/domain/models.ts
-  - src/state.ts
-  - .codex/hooks.json
-  - vite.config.ts
-  - src/views/PurchaseForm.vue
-  - .impeccable/review/text-200.png
-  - package.json
-  - .impeccable/review/mobile.png
-  - src/domain/periods.ts
-  - .impeccable/review/desktop.png
-  - src/views/Home.vue
-  - src/main.ts
-  - src/style.css
-  - docs/verification/credit-card-bonus-tracker.md
-  - .impeccable/review/home-1280.png
-  - DESIGN.md
-  - src/data/repository.ts
-  - src/views/ActivityForm.vue
-  - .impeccable/review/mobile-detail.png
-  - src/components/Icon.vue
   - .impeccable/review/home-768.png
+  - .impeccable/review/mobile.png
+  - .impeccable/review/navigation--cards-nav-32.png
+  - .impeccable/review/navigation--settings-16.png
+  - .impeccable/review/text-200.png
+  - src/domain/models.ts
+  - .impeccable/review/align-card-actions-390-32.png
+  - .impeccable/review/polish-card-settings-and-home/detail-390.png
+  - .impeccable/review/polish-card-settings-and-home/home-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-error-390.png
+  - src/views/Home.vue
+  - .impeccable/review/align-card-actions-390-16.png
+  - .impeccable/review/navigation--cards-nav-16.png
+  - .impeccable/review/navigation--settings-32.png
+  - .impeccable/review/align-card-actions-1280-16.png
+  - .impeccable/review/align-card-actions-1280-32.png
+  - .impeccable/review/polish-card-settings-and-home/settings-390.png
   - src/views/CardDetail.vue
-  - public/icon.svg
-  - .impeccable/design.json
-  - src/tokens.css
-  - src/App.vue
-  - src/composables/form.ts
-  - .impeccable/surfaces/src-app-vue.md
+  - .impeccable/review/polish-card-settings-and-home/home-1280.png
+  - .impeccable/review/desktop.png
+  - .impeccable/review/polish-card-settings-and-home/home-390.png
+  - .impeccable/review/purchase-form-create-390.png
+  - .impeccable/review/activity-form-create-390.png
+  - .impeccable/review/home-390.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-32.png
+  - .impeccable/review/mobile-detail.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-16.png
+  - .impeccable/review/purchase-form-edit-390.png
+  - src/domain/periods.ts
+  - src/views/PurchaseForm.vue
+  - src/views/ActivityForm.vue
+  - .impeccable/review/home-320.png
+  - src/data/repository.ts
+  - .impeccable/review/activity-form-edit-390.png
+  - .impeccable/review/home-1280.png
+  - .impeccable/review/polish-card-settings-and-home/settings-1280.png
 tests:
-  - tests/pwa.test.ts
-  - tests/e2e/settings.spec.ts
-  - tests/repository.test.ts
-  - tests/e2e/workflow.spec.ts
-  - tests/e2e/storage.spec.ts
-  - tests/money.test.ts
   - tests/e2e/layout.spec.ts
+  - tests/e2e/quota-card-detail.spec.ts
+  - tests/e2e/quota-home.spec.ts
+  - tests/e2e/quota-round-trip.spec.ts
+  - tests/e2e/security-headers.spec.ts
+  - tests/e2e/workflow.spec.ts
+  - tests/e2e/quota-activity-form.spec.ts
+  - tests/e2e/storage.spec.ts
+  - tests/e2e/card-settings.spec.ts
+  - tests/e2e/activity-notes.spec.ts
+  - tests/e2e/quota-purchase-form.spec.ts
+  - tests/repository.test.ts
   - tests/periods.test.ts
 -->
 
 ---
 ### Requirement: Completed purchase maintenance and reassignment
 
-The system SHALL allow adding, editing, and deleting completed purchases containing a card, a purchase date, a positive TWD amount with at most two decimal places, an optional note, and at most one activity belonging to that card. New or edited purchase dates SHALL NOT be later than the current local date. With one active activity the form SHALL preselect it; with multiple activities the user SHALL choose one or explicitly choose no activity. A purchase SHALL default to its date-derived period; the user SHALL be able to override it to the preceding or following period or restore automatic assignment. Deletion SHALL require confirmation. No pre-purchase simulation SHALL be provided.
+The system SHALL allow adding, editing, and deleting completed purchases containing a card, a purchase date, a positive TWD amount with at most two decimal places, an optional note, and at most one activity belonging to that card. New or edited purchase dates SHALL NOT be later than the current local date. With one eligible activity the form SHALL preselect it. With multiple eligible activities, the user SHALL choose one or explicitly choose no activity. A purchase SHALL default to its date-derived card billing period. The user SHALL be able to override it to the preceding or following billing period or restore automatic assignment. Inherited activity quotas SHALL follow the assigned billing period. Independent activity quotas SHALL use the actual purchase date. A nonarchived date-range activity SHALL be eligible for dates inside its range even when the offer has since ended. Existing archive rules SHALL still apply. Deletion SHALL require confirmation. No pre-purchase simulation SHALL be provided.
 
 #### Scenario: Save and return to the actual period
 
 - **WHEN** a user selects a card on the home page and successfully saves a TWD 100 purchase
-- **THEN** the card detail SHALL show the saved purchase in its actual assigned period, the home page SHALL retain its current-period view, and both SHALL reflect recalculated remaining amounts
+- **THEN** the card detail SHALL show the saved purchase in its actual assigned billing period, the home page SHALL retain its current-period view, and both SHALL reflect recalculated remaining amounts
 
 #### Scenario: Edit, delete, and move purchases
 
@@ -262,74 +274,88 @@ The system SHALL allow adding, editing, and deleting completed purchases contain
 - **WHEN** an amount is zero, negative, nonnumeric, unsafe, or excessively precise, a date is invalid or future, an activity belongs to another card, or an override is outside the adjacent allowed periods
 - **THEN** the system SHALL reject the change, explain the error, and preserve the form and stored records
 
+#### Scenario: Backdate a purchase into a completed offer
+
+- **WHEN** on 2027-01-01 a user records a 2026-12-31 purchase for a nonarchived offer that ran from 2026-10-01 through 2026-12-31
+- **THEN** the activity SHALL be selectable and its historical allowance SHALL include that purchase
+
+#### Scenario: Move a purchase between billing periods
+
+- **WHEN** a user manually moves a purchase to an adjacent card billing period
+- **THEN** the purchase SHALL move in card history, an inherited activity SHALL deduct it in the new billing period, and an independent activity SHALL continue to deduct it in the period containing its actual purchase date
+
+#### Scenario: Reject out-of-range attribution
+
+- **WHEN** the purchase date falls outside the selected activity's date range
+- **THEN** the form SHALL prevent selecting that activity or clear it and prompt for a new selection after a date edit, and storage SHALL reject any out-of-range assignment while accepting a valid unassigned purchase
+
 
 <!-- @trace
-source: credit-card-bonus-tracker
-updated: 2026-10-29
+source: add-activity-quota-cycles
+updated: 2026-11-27
 code:
-  - tsconfig.json
-  - .impeccable/review/home-390.png
-  - scripts/generate-icons.mjs
-  - PRODUCT.md
-  - public/icon-192.png
-  - README.md
-  - src/domain/money.ts
-  - index.html
-  - public/icon-512.png
-  - public/apple-touch-icon.png
-  - .impeccable/review/home-320.png
-  - src/pwa.ts
-  - src/views/Settings.vue
-  - src/views/CardForm.vue
-  - playwright.config.ts
-  - src/domain/models.ts
-  - src/state.ts
-  - .codex/hooks.json
-  - vite.config.ts
-  - src/views/PurchaseForm.vue
-  - .impeccable/review/text-200.png
-  - package.json
-  - .impeccable/review/mobile.png
-  - src/domain/periods.ts
-  - .impeccable/review/desktop.png
-  - src/views/Home.vue
-  - src/main.ts
-  - src/style.css
-  - docs/verification/credit-card-bonus-tracker.md
-  - .impeccable/review/home-1280.png
-  - DESIGN.md
-  - src/data/repository.ts
-  - src/views/ActivityForm.vue
-  - .impeccable/review/mobile-detail.png
-  - src/components/Icon.vue
   - .impeccable/review/home-768.png
+  - .impeccable/review/mobile.png
+  - .impeccable/review/navigation--cards-nav-32.png
+  - .impeccable/review/navigation--settings-16.png
+  - .impeccable/review/text-200.png
+  - src/domain/models.ts
+  - .impeccable/review/align-card-actions-390-32.png
+  - .impeccable/review/polish-card-settings-and-home/detail-390.png
+  - .impeccable/review/polish-card-settings-and-home/home-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-error-390.png
+  - src/views/Home.vue
+  - .impeccable/review/align-card-actions-390-16.png
+  - .impeccable/review/navigation--cards-nav-16.png
+  - .impeccable/review/navigation--settings-32.png
+  - .impeccable/review/align-card-actions-1280-16.png
+  - .impeccable/review/align-card-actions-1280-32.png
+  - .impeccable/review/polish-card-settings-and-home/settings-390.png
   - src/views/CardDetail.vue
-  - public/icon.svg
-  - .impeccable/design.json
-  - src/tokens.css
-  - src/App.vue
-  - src/composables/form.ts
-  - .impeccable/surfaces/src-app-vue.md
+  - .impeccable/review/polish-card-settings-and-home/home-1280.png
+  - .impeccable/review/desktop.png
+  - .impeccable/review/polish-card-settings-and-home/home-390.png
+  - .impeccable/review/purchase-form-create-390.png
+  - .impeccable/review/activity-form-create-390.png
+  - .impeccable/review/home-390.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-32.png
+  - .impeccable/review/mobile-detail.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-16.png
+  - .impeccable/review/purchase-form-edit-390.png
+  - src/domain/periods.ts
+  - src/views/PurchaseForm.vue
+  - src/views/ActivityForm.vue
+  - .impeccable/review/home-320.png
+  - src/data/repository.ts
+  - .impeccable/review/activity-form-edit-390.png
+  - .impeccable/review/home-1280.png
+  - .impeccable/review/polish-card-settings-and-home/settings-1280.png
 tests:
-  - tests/pwa.test.ts
-  - tests/e2e/settings.spec.ts
-  - tests/repository.test.ts
-  - tests/e2e/workflow.spec.ts
-  - tests/e2e/storage.spec.ts
-  - tests/money.test.ts
   - tests/e2e/layout.spec.ts
+  - tests/e2e/quota-card-detail.spec.ts
+  - tests/e2e/quota-home.spec.ts
+  - tests/e2e/quota-round-trip.spec.ts
+  - tests/e2e/security-headers.spec.ts
+  - tests/e2e/workflow.spec.ts
+  - tests/e2e/quota-activity-form.spec.ts
+  - tests/e2e/storage.spec.ts
+  - tests/e2e/card-settings.spec.ts
+  - tests/e2e/activity-notes.spec.ts
+  - tests/e2e/quota-purchase-form.spec.ts
+  - tests/repository.test.ts
   - tests/periods.test.ts
 -->
 
 ---
 ### Requirement: Preserve configuration history
 
-The system SHALL allow renaming cards and activities. Cycle settings SHALL be locked for cards with purchase history; caps and percentages SHALL be locked for activities referenced by purchases. Referenced cards and activities SHALL support archiving instead of direct deletion. Archived items SHALL remain accessible in history and SHALL reject new purchases and incoming reassignment. Existing purchases SHALL remain editable or deletable. Unreferenced items SHALL be editable and deletable, with card deletion also removing its unreferenced activities after confirmation.
+The system SHALL allow renaming cards and activities. Cycle settings SHALL be locked for cards with purchase history. Quota rules, date-range endpoints, caps, and percentages SHALL be locked for activities referenced by purchases. Referenced cards and activities SHALL support archiving instead of direct deletion. Archived items SHALL remain accessible in history and SHALL reject new purchases and incoming reassignment. Existing purchases SHALL remain editable or deletable. Unreferenced items SHALL be editable and deletable, with card deletion also removing its unreferenced activities after confirmation.
 
 #### Scenario: Change an offer after purchases exist
 
-- **WHEN** a user attempts to change the cap of an activity referenced by a purchase
-- **THEN** the system SHALL preserve its cap and explain how to archive the old activity and create a new activity
+- **WHEN** a user attempts to change the cap, quota rule, or date-range endpoints of an activity referenced by a purchase
+- **THEN** the system SHALL preserve its quota and offer settings and explain how to archive the old activity and create a new activity
 
 #### Scenario: Archive while preserving history
 
@@ -338,67 +364,66 @@ The system SHALL allow renaming cards and activities. Cycle settings SHALL be lo
 
 
 <!-- @trace
-source: credit-card-bonus-tracker
-updated: 2026-10-29
+source: add-activity-quota-cycles
+updated: 2026-11-27
 code:
-  - tsconfig.json
-  - .impeccable/review/home-390.png
-  - scripts/generate-icons.mjs
-  - PRODUCT.md
-  - public/icon-192.png
-  - README.md
-  - src/domain/money.ts
-  - index.html
-  - public/icon-512.png
-  - public/apple-touch-icon.png
-  - .impeccable/review/home-320.png
-  - src/pwa.ts
-  - src/views/Settings.vue
-  - src/views/CardForm.vue
-  - playwright.config.ts
-  - src/domain/models.ts
-  - src/state.ts
-  - .codex/hooks.json
-  - vite.config.ts
-  - src/views/PurchaseForm.vue
-  - .impeccable/review/text-200.png
-  - package.json
-  - .impeccable/review/mobile.png
-  - src/domain/periods.ts
-  - .impeccable/review/desktop.png
-  - src/views/Home.vue
-  - src/main.ts
-  - src/style.css
-  - docs/verification/credit-card-bonus-tracker.md
-  - .impeccable/review/home-1280.png
-  - DESIGN.md
-  - src/data/repository.ts
-  - src/views/ActivityForm.vue
-  - .impeccable/review/mobile-detail.png
-  - src/components/Icon.vue
   - .impeccable/review/home-768.png
+  - .impeccable/review/mobile.png
+  - .impeccable/review/navigation--cards-nav-32.png
+  - .impeccable/review/navigation--settings-16.png
+  - .impeccable/review/text-200.png
+  - src/domain/models.ts
+  - .impeccable/review/align-card-actions-390-32.png
+  - .impeccable/review/polish-card-settings-and-home/detail-390.png
+  - .impeccable/review/polish-card-settings-and-home/home-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-error-390.png
+  - src/views/Home.vue
+  - .impeccable/review/align-card-actions-390-16.png
+  - .impeccable/review/navigation--cards-nav-16.png
+  - .impeccable/review/navigation--settings-32.png
+  - .impeccable/review/align-card-actions-1280-16.png
+  - .impeccable/review/align-card-actions-1280-32.png
+  - .impeccable/review/polish-card-settings-and-home/settings-390.png
   - src/views/CardDetail.vue
-  - public/icon.svg
-  - .impeccable/design.json
-  - src/tokens.css
-  - src/App.vue
-  - src/composables/form.ts
-  - .impeccable/surfaces/src-app-vue.md
+  - .impeccable/review/polish-card-settings-and-home/home-1280.png
+  - .impeccable/review/desktop.png
+  - .impeccable/review/polish-card-settings-and-home/home-390.png
+  - .impeccable/review/purchase-form-create-390.png
+  - .impeccable/review/activity-form-create-390.png
+  - .impeccable/review/home-390.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-32.png
+  - .impeccable/review/mobile-detail.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-16.png
+  - .impeccable/review/purchase-form-edit-390.png
+  - src/domain/periods.ts
+  - src/views/PurchaseForm.vue
+  - src/views/ActivityForm.vue
+  - .impeccable/review/home-320.png
+  - src/data/repository.ts
+  - .impeccable/review/activity-form-edit-390.png
+  - .impeccable/review/home-1280.png
+  - .impeccable/review/polish-card-settings-and-home/settings-1280.png
 tests:
-  - tests/pwa.test.ts
-  - tests/e2e/settings.spec.ts
-  - tests/repository.test.ts
-  - tests/e2e/workflow.spec.ts
-  - tests/e2e/storage.spec.ts
-  - tests/money.test.ts
   - tests/e2e/layout.spec.ts
+  - tests/e2e/quota-card-detail.spec.ts
+  - tests/e2e/quota-home.spec.ts
+  - tests/e2e/quota-round-trip.spec.ts
+  - tests/e2e/security-headers.spec.ts
+  - tests/e2e/workflow.spec.ts
+  - tests/e2e/quota-activity-form.spec.ts
+  - tests/e2e/storage.spec.ts
+  - tests/e2e/card-settings.spec.ts
+  - tests/e2e/activity-notes.spec.ts
+  - tests/e2e/quota-purchase-form.spec.ts
+  - tests/repository.test.ts
   - tests/periods.test.ts
 -->
 
 ---
 ### Requirement: Responsive mobile-first operation
 
-The system SHALL provide a Traditional Chinese minimal interface with the remaining spending amount as the primary information. The home page SHALL list all active cards and each activity's limit, remaining amount, and period; archived cards SHALL be accessible separately. Selecting a card SHALL open its allowances and purchase history with an add-purchase action. Narrow screens SHALL use a single-column card list and wider screens SHALL adapt to multiple columns. Touch, keyboard, screen-reader feedback, and text labels for errors and exhaustion SHALL be supported.
+The system SHALL provide a Traditional Chinese minimal interface with the remaining spending amount as the primary information. The home page SHALL list all active cards and the limit, remaining amount, and period of each current activity. Upcoming and ended date-range activities SHALL show status and range. Archived cards SHALL be accessible separately. Selecting a card SHALL open its allowances and purchase history with an add-purchase action. Card detail SHALL identify the selected card billing period and show the date boundaries of each displayed allowance. The billing-period selector SHALL drive card purchase history and inherited activity allowances. Independent activities SHALL default to their current status and SHALL allow inspection of past weekly and monthly periods with purchases and completed date ranges. Narrow screens SHALL use a single-column card list and wider screens SHALL adapt to multiple columns. Touch, keyboard, screen-reader feedback, and text labels for errors and exhaustion SHALL be supported.
 
 #### Scenario: Complete the mobile workflow
 
@@ -415,61 +440,71 @@ The system SHALL provide a Traditional Chinese minimal interface with the remain
 - **WHEN** the interface is exercised at viewport widths of 320, 390, 768, and 1280 CSS pixels and at 200 percent text scaling
 - **THEN** essential content and controls SHALL remain available without whole-page horizontal scrolling, and primary actions SHALL remain reachable above safe areas and the mobile keyboard
 
+#### Scenario: Show an inactive date-range activity
+
+- **WHEN** the device's current local date is before an activity's start or after its end
+- **THEN** the home page and the current allowance view SHALL label the activity as upcoming or ended, show the configured dates, and omit the current spendable balance
+
+#### Scenario: Inspect an independent activity's history
+
+- **WHEN** a user opens a completed date range or a weekly or monthly period containing past purchases from card detail
+- **THEN** the view SHALL show that period's dates and historical remaining amount independently of the selected card billing period
+
+
 <!-- @trace
-source: credit-card-bonus-tracker
-updated: 2026-10-29
+source: add-activity-quota-cycles
+updated: 2026-11-27
 code:
-  - tsconfig.json
-  - .impeccable/review/home-390.png
-  - scripts/generate-icons.mjs
-  - PRODUCT.md
-  - public/icon-192.png
-  - README.md
-  - src/domain/money.ts
-  - index.html
-  - public/icon-512.png
-  - public/apple-touch-icon.png
-  - .impeccable/review/home-320.png
-  - src/pwa.ts
-  - src/views/Settings.vue
-  - src/views/CardForm.vue
-  - playwright.config.ts
-  - src/domain/models.ts
-  - src/state.ts
-  - .codex/hooks.json
-  - vite.config.ts
-  - src/views/PurchaseForm.vue
-  - .impeccable/review/text-200.png
-  - package.json
-  - .impeccable/review/mobile.png
-  - src/domain/periods.ts
-  - .impeccable/review/desktop.png
-  - src/views/Home.vue
-  - src/main.ts
-  - src/style.css
-  - docs/verification/credit-card-bonus-tracker.md
-  - .impeccable/review/home-1280.png
-  - DESIGN.md
-  - src/data/repository.ts
-  - src/views/ActivityForm.vue
-  - .impeccable/review/mobile-detail.png
-  - src/components/Icon.vue
   - .impeccable/review/home-768.png
+  - .impeccable/review/mobile.png
+  - .impeccable/review/navigation--cards-nav-32.png
+  - .impeccable/review/navigation--settings-16.png
+  - .impeccable/review/text-200.png
+  - src/domain/models.ts
+  - .impeccable/review/align-card-actions-390-32.png
+  - .impeccable/review/polish-card-settings-and-home/detail-390.png
+  - .impeccable/review/polish-card-settings-and-home/home-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-320.png
+  - .impeccable/review/polish-card-settings-and-home/settings-error-390.png
+  - src/views/Home.vue
+  - .impeccable/review/align-card-actions-390-16.png
+  - .impeccable/review/navigation--cards-nav-16.png
+  - .impeccable/review/navigation--settings-32.png
+  - .impeccable/review/align-card-actions-1280-16.png
+  - .impeccable/review/align-card-actions-1280-32.png
+  - .impeccable/review/polish-card-settings-and-home/settings-390.png
   - src/views/CardDetail.vue
-  - public/icon.svg
-  - .impeccable/design.json
-  - src/tokens.css
-  - src/App.vue
-  - src/composables/form.ts
-  - .impeccable/surfaces/src-app-vue.md
+  - .impeccable/review/polish-card-settings-and-home/home-1280.png
+  - .impeccable/review/desktop.png
+  - .impeccable/review/polish-card-settings-and-home/home-390.png
+  - .impeccable/review/purchase-form-create-390.png
+  - .impeccable/review/activity-form-create-390.png
+  - .impeccable/review/home-390.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-32.png
+  - .impeccable/review/mobile-detail.png
+  - .impeccable/review/navigation--cards-nav-purchases-new-16.png
+  - .impeccable/review/purchase-form-edit-390.png
+  - src/domain/periods.ts
+  - src/views/PurchaseForm.vue
+  - src/views/ActivityForm.vue
+  - .impeccable/review/home-320.png
+  - src/data/repository.ts
+  - .impeccable/review/activity-form-edit-390.png
+  - .impeccable/review/home-1280.png
+  - .impeccable/review/polish-card-settings-and-home/settings-1280.png
 tests:
-  - tests/pwa.test.ts
-  - tests/e2e/settings.spec.ts
-  - tests/repository.test.ts
-  - tests/e2e/workflow.spec.ts
-  - tests/e2e/storage.spec.ts
-  - tests/money.test.ts
   - tests/e2e/layout.spec.ts
+  - tests/e2e/quota-card-detail.spec.ts
+  - tests/e2e/quota-home.spec.ts
+  - tests/e2e/quota-round-trip.spec.ts
+  - tests/e2e/security-headers.spec.ts
+  - tests/e2e/workflow.spec.ts
+  - tests/e2e/quota-activity-form.spec.ts
+  - tests/e2e/storage.spec.ts
+  - tests/e2e/card-settings.spec.ts
+  - tests/e2e/activity-notes.spec.ts
+  - tests/e2e/quota-purchase-form.spec.ts
+  - tests/repository.test.ts
   - tests/periods.test.ts
 -->
 

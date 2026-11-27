@@ -1,7 +1,7 @@
 import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb'
-import { emptyDataset, type Activity, type Backup, type Card, type Dataset, type Purchase } from '../domain/models'
+import { emptyDataset, type Activity, type Backup, type Card, type Dataset, type Purchase, type QuotaCycle } from '../domain/models'
 import { assertMinor, calculateRemaining, deriveSpendLimit } from '../domain/money'
-import { assertDate, localToday, purchasePeriod } from '../domain/periods'
+import { assertDate, localToday, purchasePeriod, resolveQuotaPeriod } from '../domain/periods'
 
 export class DataError extends Error {
   constructor(public code: 'validation' | 'storage' | 'busy', message: string) { super(message) }
@@ -11,6 +11,26 @@ function requireValue(condition: unknown, message: string): asserts condition {
 }
 function text(value: unknown, label: string, nonempty = true): asserts value is string {
   requireValue(typeof value === 'string' && (!nonempty || value.trim().length > 0), `${label}不可空白或格式不正確。`)
+}
+function normalizeQuotaCycle(value: unknown): QuotaCycle {
+  if (value === undefined) return { mode: 'card' }
+  requireValue(value && typeof value === 'object' && !Array.isArray(value), '活動額度週期格式不正確。')
+  const { mode, start, end } = value as Record<string, unknown>
+  if (mode === 'date-range') {
+    text(start, '活動開始日期')
+    text(end, '活動結束日期')
+    try {
+      assertDate(start)
+      assertDate(end)
+    } catch {
+      throw new DataError('validation', '請輸入有效的活動開始與結束日期。')
+    }
+    requireValue(start <= end, '活動開始日期須早於或等於結束日期。')
+    return { mode, start, end }
+  }
+  requireValue(mode === 'card' || mode === 'weekly' || mode === 'monthly', '活動額度週期類型不正確。')
+  requireValue(!('start' in value) && !('end' in value), '只有指定日期區間可以設定活動起訖日。')
+  return { mode }
 }
 function uniqueIds(items: { id: string }[]): void {
   const ids = new Set<string>()
@@ -35,6 +55,7 @@ export function validateDataset(input: unknown): Dataset {
   const cards = new Map(data.cards.map(card => [card.id, card]))
   for (const activity of data.activities) {
     text(activity.name, '活動名稱')
+    activity.quotaCycle = normalizeQuotaCycle(activity.quotaCycle)
     if (activity.note === undefined) activity.note = ''
     text(activity.note, '活動備註', false)
     if (!activity.note.trim()) activity.note = ''
@@ -49,8 +70,12 @@ export function validateDataset(input: unknown): Dataset {
     requireValue(card, '消費找不到所屬卡片。')
     assertDate(purchase.spentOn); assertMinor(purchase.amountMinor, true); text(purchase.note, '備註', false)
     requireValue(purchase.overridePeriodEnd === null || typeof purchase.overridePeriodEnd === 'string', '所屬期別格式不正確。')
-    const period = purchasePeriod(card, purchase)
-    requireValue(purchase.activityId === null || activities.get(purchase.activityId)?.cardId === card.id, '消費活動不屬於這張卡。')
+    const billingPeriod = purchasePeriod(card, purchase)
+    const activity = purchase.activityId === null ? undefined : activities.get(purchase.activityId)
+    requireValue(purchase.activityId === null || activity?.cardId === card.id, '消費活動不屬於這張卡。')
+    const cycle = activity?.quotaCycle
+    const period = !cycle || cycle.mode === 'card' ? billingPeriod : resolveQuotaPeriod(card, cycle, purchase.spentOn)
+    requireValue(period, '消費日期須在活動的指定日期區間內。')
     const key = JSON.stringify([card.id, purchase.activityId, period.end])
     const group = groups.get(key) ?? []
     group.push(purchase); groups.set(key, group)
@@ -139,10 +164,16 @@ export class Repository {
       const existing = data.activities.find(value => value.id === activity.id)
       requireValue(!card.archived || existing, '封存卡片不能新增活動。')
       if (existing) requireValue(existing.cardId === activity.cardId, '無法移動活動所屬卡片。')
+      const quotaCycle = normalizeQuotaCycle(activity.quotaCycle === undefined ? existing?.quotaCycle : activity.quotaCycle)
       if (existing && data.transactions.some(value => value.activityId === activity.id)) {
+        const savedCycle = normalizeQuotaCycle(existing.quotaCycle)
+        const sameMode = savedCycle.mode === quotaCycle.mode
+        const sameDates = savedCycle.mode !== 'date-range'
+          || (quotaCycle.mode === 'date-range' && savedCycle.start === quotaCycle.start && savedCycle.end === quotaCycle.end)
+        requireValue(sameMode && sameDates, '已有消費紀錄，無法變更額度週期。請封存此活動並新增活動。')
         requireValue(existing.rewardCapMinor === activity.rewardCapMinor && existing.bonusRateBasisPoints === activity.bonusRateBasisPoints, '已有消費紀錄，請封存此活動並新增活動。')
       }
-      data.activities = [...data.activities.filter(value => value.id !== activity.id), { ...activity, name: activity.name.trim(), note: activity.note ?? existing?.note ?? '' }]
+      data.activities = [...data.activities.filter(value => value.id !== activity.id), { ...activity, name: activity.name.trim(), note: activity.note ?? existing?.note ?? '', quotaCycle }]
     })
   }
   deleteCard(id: string): Promise<Dataset> {

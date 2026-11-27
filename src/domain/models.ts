@@ -5,6 +5,10 @@ export interface Card {
   closingDay: number | null
   archived: boolean
 }
+export type QuotaCycle =
+  | { mode: 'card' | 'weekly' | 'monthly' }
+  | { mode: 'date-range'; start: string; end: string }
+
 export interface Activity {
   id: string
   cardId: string
@@ -12,6 +16,7 @@ export interface Activity {
   note: string
   rewardCapMinor: number
   bonusRateBasisPoints: number
+  quotaCycle?: QuotaCycle
   archived: boolean
 }
 export interface Purchase {

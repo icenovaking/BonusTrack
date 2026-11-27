@@ -51,8 +51,12 @@ async function stored(page: Page): Promise<Dataset> {
 
 async function expectStored(page: Page, expected: Dataset) {
   const actual = await stored(page)
+  const normalized = {
+    ...expected,
+    activities: expected.activities.map(activity => ({ ...activity, quotaCycle: activity.quotaCycle ?? { mode: 'card' } })),
+  }
   for (const key of ['cards', 'activities', 'transactions'] as const) {
-    expect([...actual[key]].sort((a, b) => a.id.localeCompare(b.id))).toEqual([...expected[key]].sort((a, b) => a.id.localeCompare(b.id)))
+    expect([...actual[key]].sort((a, b) => a.id.localeCompare(b.id))).toEqual([...normalized[key]].sort((a, b) => a.id.localeCompare(b.id)))
   }
 }
 

@@ -33,7 +33,7 @@ test('backup export restores complete data, repeated import replaces and invalid
   const download = await downloadPromise
   const restored = JSON.parse(await readFile((await download.path())!, 'utf8'))
   expect(restored.cards).toEqual(dataset.cards)
-  expect(restored.activities).toEqual(dataset.activities.map(activity => ({ ...activity, note: '' })))
+  expect(restored.activities).toEqual(dataset.activities.map(activity => ({ ...activity, note: '', quotaCycle: { mode: 'card' } })))
   expect(restored.transactions).toEqual(dataset.transactions)
   await importData(page)
   await selectBackup(page, '{invalid')
