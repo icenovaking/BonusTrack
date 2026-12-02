@@ -1,7 +1,7 @@
 import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb'
 import { emptyDataset, type Activity, type Backup, type Card, type Dataset, type Purchase, type QuotaCycle } from '../domain/models'
 import { assertMinor, calculateRemaining, deriveSpendLimit } from '../domain/money'
-import { assertDate, localToday, purchasePeriod, resolveQuotaPeriod } from '../domain/periods'
+import { assertDate, localToday, purchasePeriod, purchaseQuotaPeriod, resolveQuotaPeriod, type Period } from '../domain/periods'
 
 export class DataError extends Error {
   constructor(public code: 'validation' | 'storage' | 'busy', message: string) { super(message) }
@@ -47,6 +47,29 @@ export function previewQuotaCorrection(data: Dataset, activityId: string, propos
     linked.map(item => [item.id, item.cardId, item.spentOn, item.amountMinor, item.note, item.overridePeriodEnd]),
   ])
   return { count: linked.length, outside, snapshot }
+}
+
+interface ActivityAllowanceReset {
+  cardId: string
+  activityId: string
+  activityName: string
+  period: Period
+  purchaseIds: string[]
+}
+
+export function previewActivityAllowanceReset(data: Dataset, cardId: string, activityId: string, today: string): ActivityAllowanceReset | null {
+  const card = data.cards.find(item => item.id === cardId)
+  const activity = data.activities.find(item => item.id === activityId && item.cardId === cardId)
+  if (!card || !activity) return null
+
+  const period = resolveQuotaPeriod(card, activity.quotaCycle, today)
+  if (!period) return null
+
+  const purchaseIds = data.transactions.filter(purchase =>
+    purchase.cardId === cardId && purchase.activityId === activityId &&
+    purchaseQuotaPeriod(card, activity.quotaCycle, purchase)?.end === period.end,
+  ).map(purchase => purchase.id)
+  return purchaseIds.length ? { cardId, activityId, activityName: activity.name, period, purchaseIds } : null
 }
 
 function uniqueIds(items: { id: string }[]): void {
@@ -229,6 +252,19 @@ export class Repository {
   }
   deleteTransaction(id: string): Promise<Dataset> {
     return this.commit(data => { data.transactions = data.transactions.filter(value => value.id !== id) })
+  }
+  resetActivityAllowance(confirmed: ActivityAllowanceReset, today?: string): Promise<Dataset> {
+    const approvedIds = new Set(confirmed.purchaseIds)
+    return this.commit(data => {
+      const latest = previewActivityAllowanceReset(data, confirmed.cardId, confirmed.activityId, today ?? localToday())
+      requireValue(
+        latest && latest.activityName === confirmed.activityName &&
+        latest.period.start === confirmed.period.start && latest.period.end === confirmed.period.end &&
+        approvedIds.size === latest.purchaseIds.length && latest.purchaseIds.every(id => approvedIds.has(id)),
+        '重置範圍已變動，請重新載入資料後再確認。',
+      )
+      data.transactions = data.transactions.filter(purchase => !approvedIds.has(purchase.id))
+    })
   }
   async exportBackup(): Promise<Backup> { return { ...await this.load(), schemaVersion: 1, exportedAt: new Date().toISOString() } }
   replaceFromBackup(backup: Backup): Promise<Dataset> {

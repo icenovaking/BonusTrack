@@ -121,6 +121,10 @@ test('opens an ended offer as history and recalculates its allowance after purch
   const upcoming = panel(page, '下月優惠')
   await expect(upcoming).toContainText('活動尚未開始 · 2027/02/01 – 2027/02/28')
   await expect(upcoming.locator('.amount')).toHaveCount(0)
+  for (const offer of [season, upcoming]) {
+    await offer.getByText('管理活動', { exact: true }).click()
+    await expect(offer.getByRole('button', { name: '重置本期額度' })).toHaveCount(0)
+  }
 
   await period.selectOption('2026-12-31')
   await expect(season.getByText('歷史剩餘額度', { exact: true })).toBeVisible()
@@ -140,4 +144,91 @@ test('opens an ended offer as history and recalculates its allowance after purch
   await expect(period).toHaveValue('2026-12-31')
   await expect(season.locator('.amount')).toHaveText('NT$ 4,800')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('resets only the current inherited allowance and persists the restored amount', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-02T12:00:00+08:00'))
+  const offer = { ...activity('reset-card', '帳單加碼', { mode: 'card' }), rewardCapMinor: 100000 }
+  const other = activity('other', '另一活動', { mode: 'card' })
+  await restore(page, [offer, other], [
+    purchase('上期保留', offer.id, '2026-11-14', 40000),
+    purchase('手動移入本期', offer.id, '2026-11-15', 120000, '2026-12-15'),
+    purchase('本期消費', offer.id, '2026-12-01', 180000),
+    purchase('其他活動消費', other.id, '2026-12-01', 10000),
+    { ...purchase('未指定活動消費', offer.id, '2026-12-01', 5000), activityId: null },
+  ])
+  const target = panel(page, offer.name)
+  const billing = page.getByLabel('查看期別')
+  const records = page.locator('.purchase-list')
+  await expect(target.locator('.amount')).toHaveText('NT$ 7,000')
+  await expect(records).toContainText('手動移入本期')
+  await billing.selectOption('2026-11-15')
+  await expect(target.locator('.amount')).toHaveText('NT$ 9,600')
+  await target.getByText('管理活動', { exact: true }).click()
+  const reset = target.getByRole('button', { name: '重置本期額度', exact: true })
+  const confirmation = page.waitForEvent('dialog').then(async dialog => {
+    const message = dialog.message()
+    await dialog.accept()
+    return message
+  })
+  await reset.click()
+  expect(await confirmation).toContain('「帳單加碼」的本期額度')
+  expect(await confirmation).toContain('2026/11/16 – 2026/12/15 期間共 2 筆消費將永久刪除')
+  await expect(page.getByRole('status').filter({ hasText: '本期額度已重置' })).toBeVisible()
+  await expect(billing).toHaveValue('2026-12-15')
+  await expect(target.locator('.amount')).toHaveText('NT$ 10,000')
+  await expect(reset).toHaveCount(0)
+  await expect(records.locator('li')).toHaveCount(2)
+  await expect(records).toContainText('其他活動消費')
+  await expect(records).toContainText('未指定活動消費')
+
+  await page.getByRole('link', { name: '我的卡片' }).click()
+  const homeOffer = page.locator('.allowance-row').filter({ hasText: offer.name })
+  await expect(homeOffer.locator('.amount')).toHaveText('NT$ 10,000')
+  await page.reload()
+  await expect(homeOffer.locator('.amount')).toHaveText('NT$ 10,000')
+  await page.getByRole('link', { name: `查看 ${card.name}` }).click()
+  await expect(target.locator('.amount')).toHaveText('NT$ 10,000')
+  await expect(records.locator('li')).toHaveCount(2)
+  await billing.selectOption('2026-11-15')
+  await expect(records.locator('li')).toHaveCount(1)
+  await expect(records).toContainText('上期保留')
+  await expect(target.locator('.amount')).toHaveText('NT$ 9,600')
+})
+
+test('keeps weekly history on cancellation and resets by purchase date after confirmation', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-02T12:00:00+08:00'))
+  const weekly = activity('reset-weekly', '每週加碼', { mode: 'weekly' })
+  const historicalOnly = activity('history-only', '只有上期消費', { mode: 'card' })
+  await restore(page, [weekly, historicalOnly], [
+    purchase('上週保留', weekly.id, '2026-11-29', 30000, '2026-11-15'),
+    purchase('本週但手動歸入上期帳單', weekly.id, '2026-11-30', 15000, '2026-11-15'),
+    purchase('另一活動上期消費', historicalOnly.id, '2026-11-14', 10000),
+  ])
+  const billing = page.getByLabel('查看期別')
+  await billing.selectOption('2026-11-15')
+  const other = panel(page, historicalOnly.name)
+  await other.getByText('管理活動', { exact: true }).click()
+  await expect(other.getByRole('button', { name: '重置本期額度' })).toHaveCount(0)
+
+  const target = panel(page, weekly.name)
+  const quota = target.getByLabel('每週加碼 活動額度期別', { exact: true })
+  await quota.selectOption('2026-11-29')
+  await target.getByText('管理活動', { exact: true }).click()
+  const reset = target.getByRole('button', { name: '重置本期額度', exact: true })
+  const records = page.locator('.purchase-list')
+  page.once('dialog', dialog => dialog.dismiss())
+  await reset.click()
+  await expect(quota).toHaveValue('2026-11-29')
+  await expect(target.locator('.amount')).toHaveText('NT$ 4,700')
+  await expect(records).toContainText('本週但手動歸入上期帳單')
+
+  page.once('dialog', dialog => dialog.accept())
+  await reset.click()
+  await expect(quota).toHaveValue('')
+  await expect(billing).toHaveValue('2026-11-15')
+  await expect(target.locator('.amount')).toHaveText('NT$ 5,000')
+  await expect(records.locator('li')).toHaveCount(2)
+  await expect(records).toContainText('上週保留')
+  await expect(records).toContainText('另一活動上期消費')
 })

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { deleteDB, openDB } from 'idb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DataError, parseBackup, previewQuotaCorrection, Repository, validateDataset } from '../src/data/repository'
+import { DataError, parseBackup, previewActivityAllowanceReset, previewQuotaCorrection, Repository, validateDataset } from '../src/data/repository'
 import type { Activity, Backup, Card, Dataset, Purchase } from '../src/domain/models'
 import { calculateRemaining, deriveSpendLimit } from '../src/domain/money'
 import { purchaseQuotaPeriod } from '../src/domain/periods'
@@ -12,6 +12,50 @@ const activity: Activity = { id: 'a1', cardId: 'c1', name: '日本商店', note:
 const purchase: Purchase = { id: 'p1', cardId: 'c1', activityId: 'a1', spentOn: '2026-11-15', amountMinor: 10000, note: '午餐', overridePeriodEnd: null }
 const makeData = (): Dataset => structuredClone({ cards: [card], activities: [activity], transactions: [purchase] })
 const makeBackup = (): Backup => ({ ...makeData(), schemaVersion: 1, exportedAt: '2026-11-20T12:00:00.000Z' })
+
+describe('Activity allowance reset preview', () => {
+  it('uses assigned billing periods for inherited quotas and purchase dates for independent quotas', () => {
+    const data = makeData()
+    const target = data.activities[0]!
+    delete target.quotaCycle
+    data.transactions = [
+      { ...purchase, id: 'moved-in', overridePeriodEnd: '2026-12-15' },
+      { ...purchase, id: 'current', spentOn: '2026-11-16' },
+      { ...purchase, id: 'moved-out', spentOn: '2026-11-16', overridePeriodEnd: '2026-11-15' },
+      { ...purchase, id: 'other-activity', spentOn: '2026-11-16', activityId: 'a2' },
+      { ...purchase, id: 'unassigned', spentOn: '2026-11-16', activityId: null },
+    ]
+
+    expect(previewActivityAllowanceReset(data, card.id, activity.id, '2026-11-17')).toEqual({
+      cardId: card.id, activityId: activity.id, activityName: activity.name,
+      period: { start: '2026-11-16', end: '2026-12-15' }, purchaseIds: ['moved-in', 'current'],
+    })
+    target.quotaCycle = { mode: 'weekly' }
+    expect(previewActivityAllowanceReset(data, card.id, activity.id, '2026-11-17')).toMatchObject({
+      period: { start: '2026-11-16', end: '2026-11-22' }, purchaseIds: ['current', 'moved-out'],
+    })
+    target.quotaCycle = { mode: 'monthly' }
+    expect(previewActivityAllowanceReset(data, card.id, activity.id, '2026-11-17')).toMatchObject({
+      period: { start: '2026-11-01', end: '2026-11-30' }, purchaseIds: ['moved-in', 'current', 'moved-out'],
+    })
+  })
+
+  it('includes both fixed-range endpoints only while that range is current', () => {
+    const data = makeData()
+    const start = '2026-11-10'
+    const end = '2026-11-15'
+    data.activities[0]!.quotaCycle = { mode: 'date-range', start, end }
+    data.transactions = [{ ...purchase, id: 'first', spentOn: start }, purchase]
+
+    expect(previewActivityAllowanceReset(data, card.id, activity.id, '2026-11-09')).toBeNull()
+    for (const date of [start, end]) {
+      expect(previewActivityAllowanceReset(data, card.id, activity.id, date)).toMatchObject({
+        period: { start, end }, purchaseIds: ['first', 'p1'],
+      })
+    }
+    expect(previewActivityAllowanceReset(data, card.id, activity.id, '2026-11-16')).toBeNull()
+  })
+})
 
 it('previews only linked purchases and includes both endpoints for a legacy activity', () => {
   const data = makeData()
@@ -146,6 +190,71 @@ async function seed(withPurchase = true): Promise<void> {
   await repository.saveActivity(activity)
   if (withPurchase) await repository.saveTransaction(purchase, today)
 }
+
+describe('Activity allowance reset persistence', () => {
+  it('deletes only confirmed activity purchases and persists the full allowance after reopening', async () => {
+    const backup = makeBackup()
+    backup.activities.push({ ...activity, id: 'a2' })
+    const retained = [
+      { ...purchase, id: 'history' },
+      { ...purchase, id: 'other', activityId: 'a2', spentOn: today },
+      { ...purchase, id: 'unassigned', activityId: null, spentOn: today },
+    ]
+    backup.transactions = [
+      ...retained,
+      { ...purchase, id: 'current', spentOn: today },
+      { ...purchase, id: 'moved-in', overridePeriodEnd: '2026-12-15' },
+    ]
+    const before = await repository.replaceFromBackup(backup)
+    const target = previewActivityAllowanceReset(before, card.id, activity.id, today)!
+
+    const result = await repository.resetActivityAllowance(target, today)
+    expect(result.transactions).toEqual(retained)
+    expect(result.cards).toEqual(before.cards)
+    expect(result.activities).toEqual(before.activities)
+    await repository.close()
+    repository = new Repository(name)
+    const reopened = await repository.load()
+    expect(reopened).toEqual(result)
+    expect(previewActivityAllowanceReset(reopened, card.id, activity.id, today)).toBeNull()
+  })
+
+  it('rejects a changed purchase set even when the count matches', async () => {
+    await seed(false)
+    const before = await repository.saveTransaction({ ...purchase, spentOn: today }, today)
+    const target = previewActivityAllowanceReset(before, card.id, activity.id, today)!
+    const otherTab = new Repository(name)
+    try {
+      await otherTab.deleteTransaction(purchase.id)
+      const updated = await otherTab.saveTransaction({ ...purchase, id: 'replacement', spentOn: today }, today)
+      await expect(repository.resetActivityAllowance(target, today)).rejects.toThrow('重置範圍已變動')
+      expect(await repository.load()).toEqual(updated)
+    } finally {
+      await otherTab.close()
+    }
+  })
+
+  it('rejects confirmation after the current period rolls over', async () => {
+    await seed()
+    const before = await repository.load()
+    const target = previewActivityAllowanceReset(before, card.id, activity.id, purchase.spentOn)!
+    await expect(repository.resetActivityAllowance(target, '2026-11-16')).rejects.toThrow('重置範圍已變動')
+    expect(await repository.load()).toEqual(before)
+  })
+
+  it('rolls back a failed reset write and permits retry', async () => {
+    await seed()
+    const before = await repository.load()
+    const target = previewActivityAllowanceReset(before, card.id, activity.id, purchase.spentOn)!
+    const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+      throw new DOMException('Injected reset write failure', 'QuotaExceededError')
+    })
+    await expect(repository.resetActivityAllowance(target, purchase.spentOn)).rejects.toMatchObject({ code: 'storage' })
+    write.mockRestore()
+    expect(await repository.load()).toEqual(before)
+    expect((await repository.resetActivityAllowance(target, purchase.spentOn)).transactions).toEqual([])
+  })
+})
 
 describe('Repository persistence and atomicity', () => {
   it('requires exact consent, detects stale previews and preserves the billing override on unlink', async () => {

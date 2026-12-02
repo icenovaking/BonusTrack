@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { state, perform } from '../state'
-import { repository } from '../data/repository'
+import { previewActivityAllowanceReset, repository } from '../data/repository'
 import { calculateRemaining, deriveSpendLimit, money } from '../domain/money'
 import { periodEnding, periodLabel, resolvePeriod, purchasePeriod, purchaseQuotaPeriod, resolveQuotaPeriod, type Period } from '../domain/periods'
 import type { Activity, Purchase } from '../domain/models'
@@ -92,6 +92,7 @@ const allowances = computed(() => {
       chosenEnd: chosen?.end ?? '',
       history: [...history.values()].sort((a, b) => b.end.localeCompare(a.end)),
       historical: Boolean(past),
+      canReset: Boolean(current && groups?.get(current.end)?.purchases.length),
       exhausted: remaining === 0 && displayed?.end === current?.end && !activity.archived && !currentCard.archived,
     }
   })
@@ -107,6 +108,23 @@ async function action(operation: () => Promise<boolean | void>) { error.value = 
 async function archiveActivity(activity: Activity) { if (confirm(activity.archived ? '恢復使用此活動？' : '封存此活動並保留歷史紀錄？')) await action(() => perform(() => repository.saveActivity({ ...activity, archived: !activity.archived }), '活動狀態已更新')) }
 async function removeActivity(activity: Activity) { if (confirm('確定刪除此活動？')) await action(() => perform(() => repository.deleteActivity(activity.id), '活動已刪除')) }
 async function removePurchase(purchase: Purchase) { if (confirm(`刪除 ${purchase.spentOn} 的 NT$ ${money(purchase.amountMinor)} 消費？`)) await action(() => perform(() => repository.deleteTransaction(purchase.id), '消費已刪除，額度已更新')) }
+async function resetActivityAllowance(activity: Activity, event: MouseEvent) {
+  const target = previewActivityAllowanceReset(state.data, cardId, activity.id, state.today)
+  if (!target || state.busy) return
+  const message = `要重置「${target.activityName}」的本期額度嗎？\n` +
+    `${periodLabel(target.period)} 期間共 ${target.purchaseIds.length} 筆消費將永久刪除，剩餘可刷金額會恢復為本期上限。`
+  if (!confirm(message)) return
+
+  const button = event.currentTarget as HTMLButtonElement
+  const summary = button.closest('details')?.querySelector('summary')
+  await action(async () => {
+    const saved = await perform(() => repository.resetActivityAllowance(target), '本期額度已重置')
+    if (!saved) return
+    if (!activity.quotaCycle || activity.quotaCycle.mode === 'card') chosenEnd.value = ''
+    else chosenActivityPeriods.value.delete(activity.id)
+    if (document.activeElement === button || document.activeElement === document.body) summary?.focus()
+  })
+}
 </script>
 <template>
   <section v-if="card && period">
@@ -118,7 +136,7 @@ async function removePurchase(purchase: Purchase) { if (confirm(`刪除 ${purcha
     <div class="section-heading allowance-heading"><h2>加碼額度</h2><div class="card-detail-actions"><RouterLink class="text-button" :to="`/cards/${cardId}/edit`"><Icon name="edit" />卡片設定</RouterLink><RouterLink v-if="!card.archived" class="text-button" :to="`/cards/${cardId}/activities/new`"><Icon name="plus" />新增活動</RouterLink></div></div>
     <label class="period-select">帳單期間（查看期別）<select :value="period.end" @change="chosenEnd = ($event.target as HTMLSelectElement).value"><option v-for="option in periodOptions" :key="option.end" :value="option.end">{{ periodLabel(option) }}</option></select></label>
     <div class="detail-allowances" v-if="activities.length">
-      <section class="activity-panel" v-for="{ activity, current, displayed, inactiveRange, rangeStatus, limit, remaining, chosenEnd: activityEnd, history, historical, exhausted } in allowances" :key="activity.id">
+      <section class="activity-panel" v-for="{ activity, current, displayed, inactiveRange, rangeStatus, limit, remaining, chosenEnd: activityEnd, history, historical, canReset, exhausted } in allowances" :key="activity.id">
         <div class="activity-name"><h3>{{ activity.name }}</h3><span class="rate">{{ activity.archived ? '已封存' : `+${activity.bonusRateBasisPoints / 100}%` }}</span></div>
         <label v-if="history.length" class="period-select">
           活動額度期別
@@ -136,7 +154,15 @@ async function removePurchase(purchase: Purchase) { if (confirm(`刪除 ${purcha
           <p class="muted">{{ historical ? '該期上限' : '本期上限' }} NT$ {{ money(limit) }}</p>
           <p class="notice" v-if="exhausted">本期加碼已用完，下一筆建議換卡。</p>
         </template>
-        <details class="management"><summary>管理活動</summary><div class="management-actions"><RouterLink class="text-button" :to="`/cards/${cardId}/activities/${activity.id}/edit`">編輯</RouterLink><button class="text-button" :disabled="state.busy" @click="archiveActivity(activity)">{{ activity.archived ? '恢復使用' : '封存' }}</button><button v-if="!state.data.transactions.some(p => p.activityId === activity.id)" class="text-button danger" :disabled="state.busy" @click="removeActivity(activity)">刪除活動</button></div></details>
+        <details class="management">
+          <summary>管理活動</summary>
+          <div class="management-actions">
+            <RouterLink class="text-button" :to="`/cards/${cardId}/activities/${activity.id}/edit`">編輯</RouterLink>
+            <button class="text-button" :disabled="state.busy" @click="archiveActivity(activity)">{{ activity.archived ? '恢復使用' : '封存' }}</button>
+            <button v-if="canReset" class="text-button danger" :disabled="state.busy" @click="resetActivityAllowance(activity, $event)">重置本期額度</button>
+            <button v-if="!state.data.transactions.some(p => p.activityId === activity.id)" class="text-button danger" :disabled="state.busy" @click="removeActivity(activity)">刪除活動</button>
+          </div>
+        </details>
       </section>
     </div>
     <div class="empty-inline" v-else><h3>先加入一個加碼活動</h3><RouterLink v-if="!card.archived" class="button secondary" :to="`/cards/${cardId}/activities/new`">新增加碼活動</RouterLink></div>
